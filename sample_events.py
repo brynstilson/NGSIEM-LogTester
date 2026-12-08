@@ -819,6 +819,11 @@ def _fill(value, tokens):
     return value
 
 
+def fill_tokens(text, now=None):
+    """Fill the timestamp tokens, such as {{ISO_MS}}, in an operator's own log text."""
+    return _fill(text, _tokens(now or datetime.now(timezone.utc)))
+
+
 def list_samples():
     """What the dropdown needs, without the events themselves."""
     return [

@@ -26,7 +26,8 @@ from simulation import Simulation
 from missing import analyze as analyze_missing, fill as fill_missing
 from suggest import apply_suggestion
 from verify import verify
-from sample_events import SAMPLE_IDS, list_samples, render_sample
+from sample_events import SAMPLE_IDS, fill_tokens, list_samples, render_sample
+from custom_logs import CustomLogError, CustomLogs
 from workflow import MODE_EVENT, MODES, Settings, connector_section, is_pull, submit_log
 
 
@@ -67,10 +68,11 @@ RECENT_SUBMISSIONS = 50  # kept in memory so they can be verified in NG-SIEM aft
 
 def create_app(client=None, settings=None, forensic=None, app_settings=None, admin_password=None,
                access_password=None, allowed_hosts=None, throttle=None, rate_limiter=None, clock=time.monotonic,
-               rule_refresh_minutes=None, simulation=None):
+               rule_refresh_minutes=None, simulation=None, custom_logs=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
     app_settings = app_settings or AppSettings()
+    custom_logs = custom_logs or CustomLogs()
     # Optional. When set, only someone with the password can change the settings.
     admin_password = os.environ.get("APP_ADMIN_PASSWORD") if admin_password is None else admin_password
     # Optional on localhost, required when other machines can connect: the password for every page.
@@ -498,6 +500,64 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
             outcome = {"success": False, "message": f"The suggestion couldn't be applied ({type(exc).__name__})."}
         return jsonify(**outcome)
 
+    # ---------------------------------------------------------------- custom logs
+    def page_refusal():
+        """Blocks cross-site posts: another site can't send this header without a CORS preflight."""
+        if request.headers.get("X-Requested-By") != "ngsiem-logtester":
+            return jsonify(success=False, message="Missing request header."), 400
+        return None
+
+    def record_custom_log(event, entry):
+        try:
+            forensic.write(event, str(uuid.uuid4()), operator=getpass.getuser(),
+                           operator_login=g.get("operator_login"), remote_addr=request.remote_addr,
+                           custom_log_id=entry["id"], custom_log_name=entry["name"], mode=entry.get("mode"),
+                           log_sha256=hashlib.sha256(entry["log"].encode("utf-8", "surrogatepass")).hexdigest(),
+                           log_characters=len(entry["log"]))
+            return None
+        except OSError as exc:
+            return f"The change was made, but the forensic log couldn't be written: {exc}"
+
+    @app.get("/api/custom-logs")
+    def list_custom_logs():
+        return jsonify(success=True, entries=custom_logs.list())
+
+    @app.get("/api/custom-logs/<entry_id>")
+    def get_custom_log(entry_id):
+        entry = custom_logs.get(entry_id)
+        if entry is None:
+            return jsonify(success=False, message="That saved log no longer exists."), 404
+        # Timestamp tokens are filled on every load, so the log carries the current time.
+        return jsonify(success=True, id=entry["id"], name=entry["name"], log=fill_tokens(entry["log"]),
+                       mode=entry["mode"] if entry.get("mode") in MODES else MODE_EVENT)
+
+    @app.post("/api/custom-logs")
+    def save_custom_log():
+        refusal = page_refusal()
+        if refusal:
+            return refusal
+        data = request.get_json(silent=True)
+        if not request.is_json or not isinstance(data, dict):
+            return jsonify(success=False, message="Expected a JSON request."), 415
+        try:
+            entry, replaced = custom_logs.save(data.get("name"), data.get("log"), data.get("mode", MODE_EVENT),
+                                               saved_by=g.get("operator_login"), modes=MODES)
+        except CustomLogError as exc:
+            return jsonify(success=False, message=str(exc)), 400
+        warning = record_custom_log("custom_log_saved", entry)
+        return jsonify(success=True, id=entry["id"], replaced=replaced, entries=custom_logs.list(), message=warning)
+
+    @app.delete("/api/custom-logs/<entry_id>")
+    def delete_custom_log(entry_id):
+        refusal = page_refusal()
+        if refusal:
+            return refusal
+        entry = custom_logs.delete(entry_id)
+        if entry is None:
+            return jsonify(success=False, message="That saved log no longer exists."), 404
+        warning = record_custom_log("custom_log_deleted", entry)
+        return jsonify(success=True, entries=custom_logs.list(), message=warning)
+
     @app.get("/api/sample-events/<sample_id>")
     def sample_event(sample_id):
         if sample_id.startswith("rule:"):
@@ -539,6 +599,8 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
         submission_id = str(uuid.uuid4())
         sample_id = data.get("sample_id")
         sample_id = sample_id if isinstance(sample_id, str) and (sample_id in SAMPLE_IDS or sample_id.startswith("rule:")) else None
+        custom_log_id = data.get("custom_log_id")
+        custom_log = custom_logs.get(custom_log_id) if isinstance(custom_log_id, str) else None
 
         # Configured rules this submission would probably fire must be acknowledged first. Templates
         # never fire, so they aren't loaded for this.
@@ -587,6 +649,8 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
                 connector_id=connection_id,
                 mode=mode,
                 sample_event_id=sample_id,
+                custom_log_id=custom_log["id"] if custom_log else None,
+                custom_log_name=custom_log["name"] if custom_log else None,
                 correlation_rule_check=rule_summary,
                 log_sha256=hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest(),
                 submitted_log=text,

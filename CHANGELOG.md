@@ -11,6 +11,12 @@ MAJOR.MINOR.PATCH:
 Every change merged into `main` raises the version, and each release is tagged `vX.Y.Z` in GitHub.
 Versions before 2.2.0 were assigned afterwards, from the merges in the git history.
 
+## 2.4.0 (2026-12-08)
+- **Saved custom logs:** operators can save the log window and its send mode under a name, and load
+  or delete it from a new **Saved custom log** dropdown under the built-in samples. Entries are shared
+  by the installation, stored in `custom_logs.json`, fill in timestamp tokens such as `{{ISO_MS}}` on
+  loading, and are recorded in the forensic log when saved, deleted or submitted.
+
 ## 2.3.0 (2026-12-08)
 - **XML send mode:** **Send as** gains an XML option. JSON events are converted to XML (one `<event>` document
   per object) and sent to `/raw` as `application/xml`; well-formed XML is sent unchanged. The rule check

@@ -117,6 +117,19 @@ Scroll further down to see the samples generated from correlation rules.
 
 To use your own log instead, leave the sample on **None: I'll paste my own log** and paste into **Raw log**. Paste one JSON object, or an array of objects to send several events. Plain text, such as a syslog line, needs **Raw** mode (Step 6).
 
+### Save your own logs for later
+
+![Saved custom log dropdown with the name box and the Save current log and Delete saved log buttons](docs/howto/04c-saved-custom-log.png)
+
+The **Saved custom log** dropdown, under the built-in samples, holds logs saved by anyone using this app.
+
+1. Put the log in **Raw log** and choose its **Send as** mode (Step 6).
+2. Type a name in the box, such as `Windows failed logon`, and click **Save current log**. Using an existing name replaces that log after you confirm.
+3. Later, choose it from **Saved custom log**. The log and its send mode are filled in.
+4. To remove it, select it and click **Delete saved log**.
+
+To keep timestamps current, write `{{ISO_MS}}` (or `{{ISO}}`, `{{EPOCH}}`) where the time goes. It is replaced with the current time each time you load the log.
+
 > All sample logs contain the marker `NGSIEM-LogTester-TEST`, which makes them easy to find in Advanced Event Search afterwards.
 
 ## Step 5: Review the correlation rule check
@@ -253,6 +266,7 @@ Settings are stored locally in `app_settings.json` and `branding/`. Git ignores 
 | Avoid firing rules | Edit the log until the badge shows no rules, or use a connector whose rules are disabled |
 | Send syslog, CSV or key=value text | Set **Send as** to **Raw** |
 | Send a JSON log as XML, or send XML | Set **Send as** to **XML** |
+| Reuse a log of my own | Save it under **Saved custom log**, then pick it from that list next time |
 | See what happened | Open **Verbose log**, or read `logs/forensic.jsonl` |
 | Find the test events | Search Advanced Event Search for `NGSIEM-LogTester-TEST` |
 

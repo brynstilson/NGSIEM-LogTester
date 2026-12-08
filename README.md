@@ -75,6 +75,7 @@ are tagged `vX.Y.Z` in GitHub.
 | --- | --- |
 | `app.py` | Web routes, and opening and closing forensic records |
 | `workflow.py` | Clone, get credentials, send the log, delete the clone. Timeouts and retries are in `Settings` |
+| `custom_logs.py` | Operators' saved custom logs: storing, listing, replacing and deleting them |
 | `xml_format.py` | XML send mode: converts JSON events to XML and checks that pasted XML is well formed |
 | `sample_events.py` | The built-in synthetic sample events |
 | `rules.py` | Loading correlation rules, judging a submission against them, and building rule templates |
@@ -177,6 +178,28 @@ of it, for example a reverse proxy with single sign-on.
 7. **Reports success or failure**, with an expandable log of every step and HTTP exchange.
    Credentials and tokens are masked in that log. A submission counts as failed if its clone
    couldn't be deleted, and the message names the clone to remove by hand.
+
+## Saved custom logs
+
+Under "Built-in sample event", the **Saved custom log** dropdown lists logs that operators have saved.
+
+- **Save:** type a name next to **Save current log** and click it. The log window and the **Send as**
+  mode are saved together. Saving under a name that already exists (case ignored) replaces that entry,
+  after you confirm.
+- **Load:** choosing an entry fills the log window and sets its send mode. It clears the built-in sample
+  selection, and choosing a built-in sample clears it in turn.
+- **Delete:** **Delete saved log** removes the selected entry. The log window is left as it is.
+- **Current timestamps:** write `{{ISO_MS}}`, `{{ISO}}`, `{{EPOCH}}` or any other token the built-in
+  samples use, and it is replaced with the current time each time the entry is loaded. The tokens are
+  only filled on loading: a log sent straight from the window is sent exactly as written.
+- **Shared:** entries are shared by everyone using the installation, and record the operator sign-in
+  name (when `APP_ACCESS_PASSWORD` is set) as who saved them. There is no per-operator privacy, so
+  don't save logs containing real credentials or personal data.
+- **Limits:** names up to 80 characters, logs up to 256 KB, and 500 entries.
+- **Where they're stored:** `custom_logs.json` in the application directory, left out of Git. Set
+  `APP_CUSTOM_LOGS_PATH` to store it elsewhere.
+- **Audit trail:** saves and deletes are recorded in the forensic log, and a submission of an unedited
+  saved log records which entry it was.
 
 ## Built-in sample events
 
@@ -533,12 +556,13 @@ submission:
 
 | Event | Contents |
 | --- | --- |
-| `submission_started` | OS user, client address, API client ID, Falcon URL, connector ID, send mode, the sample or rule template ID if unedited, the correlation rule check (checked or unavailable, how many rules, and the rules you acknowledged), the full submitted log and its SHA-256 |
+| `submission_started` | OS user, client address, API client ID, Falcon URL, connector ID, send mode, the sample or rule template ID if unedited, the saved custom log ID and name if unedited, the correlation rule check (checked or unavailable, how many rules, and the rules you acknowledged), the full submitted log and its SHA-256 |
 | `source_parser_stored` | Pull connectors only: the source connector ID and its parser |
 | `clone_created` | Clone ID, name, parser, source type, and the catalog connector it was built from |
 | `clone_delete_refused` | Clone details and why the delete limiter refused. Followed by `clone_delete_failed` |
 | `clone_deleted` or `clone_delete_failed` | Clone details, and the error if it failed |
 | `submission_finished` | Outcome, message, source connector, clone, and the verbose log |
+| `custom_log_saved` or `custom_log_deleted` | OS user, operator sign-in, client address, the entry's ID, name and send mode, and the log's length and SHA-256 |
 | `settings_changed` | OS user, client address, and the settings that changed. A new logo is recorded by file type, size and SHA-256 |
 
 - Records are flushed to disk as they happen, so a crash still leaves a trail of any clone it

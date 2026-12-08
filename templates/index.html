@@ -129,6 +129,9 @@
   .picker-option[aria-disabled="true"] { color: var(--muted); cursor: default; font-style: italic; }
   .picker-empty { padding: 8px 12px; color: var(--muted); }
   .templates-row { margin-top: 8px; }
+  .custom-row { margin-top: 8px; }
+  .custom-row input { flex: 1; min-width: 200px; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  .hint.bad { color: var(--bad); }
   .templates-row .hint { margin: 0; }
   .field { margin-top: 12px; }
   .field input, .field textarea { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
@@ -177,6 +180,14 @@
       <p class="hint" id="templates-status">Only rules configured in your tenant are listed. Templates can take 15 seconds or more to load.</p>
     </div>
     <p class="hint" id="sample-note" hidden><span id="sample-note-text"></span> <a id="sample-source" target="_blank" rel="noopener noreferrer">Format reference</a></p>
+    <label for="custom" class="below">Saved custom log</label>
+    <select id="custom"><option value="">None</option></select>
+    <div class="row custom-row">
+      <input id="custom-name" type="text" maxlength="80" autocomplete="off" placeholder="Name for the current log" aria-label="Name for the current log">
+      <button id="custom-save" type="button">Save current log</button>
+      <button id="custom-delete" type="button" disabled>Delete saved log</button>
+    </div>
+    <p class="hint" id="custom-status" role="status">Saves the log window and send mode for everyone using this app. Use {{ '{{ISO_MS}}' }}, {{ '{{ISO}}' }} or {{ '{{EPOCH}}' }} for timestamps filled in with the current time on loading.</p>
     <label for="log" class="below">Raw log</label>
     <textarea id="log" spellcheck="false" placeholder='{ "timestamp": "2026-11-01T12:00:00Z", "message": "example" }'></textarea>
     <p class="hint" id="log-hint"></p>
@@ -275,7 +286,8 @@
 <script nonce="{{ csp_nonce }}">
   const $ = (id) => document.getElementById(id);
   const connectorSelect = $("connector"), logInput = $("log"), submitButton = $("submit");
-  const sampleSelect = $("sample");
+  const sampleSelect = $("sample"), customSelect = $("custom");
+  let customEntries = [], customLoadedId = null, previousCustomId = "", customRequest = 0;
   let selected = null, busy = false, selectionRequest = 0;
   let samples = [], loadedSampleText = null, previousSampleId = "", sampleRequest = 0, rawChosenForSample = false;
   let checkTimer = null, checkRequest = 0, pendingAcknowledgement = [], includeTemplates = false;
@@ -773,6 +785,7 @@
     sampleSelect.disabled = busy;
     $("refresh").disabled = busy;
     $("templates-toggle").disabled = busy;
+    refreshCustomControls();
     syncPickers();
   }
 
@@ -958,6 +971,7 @@
       return;
     }
     previousSampleId = id;
+    if (id) clearCustomSelection();
     showSampleNote(sample);
     if (!id) {
       loadedSampleText = null;
@@ -985,6 +999,128 @@
     refreshControls();
     scheduleCheck();
     loadMissing(sample);
+  }
+
+  // ---------------------------------------------------------------- saved custom logs
+  // Operators' own logs, saved on the server with their send mode and shared by everyone using the app.
+  function customStatus(message, bad = false) {
+    $("custom-status").textContent = message;
+    $("custom-status").classList.toggle("bad", bad);
+  }
+
+  function refreshCustomControls() {
+    $("custom-save").disabled = busy || !logInput.value.trim() || !$("custom-name").value.trim();
+    $("custom-delete").disabled = busy || !customSelect.value;
+    customSelect.disabled = busy || !customEntries.length;
+  }
+
+  const MODE_NAMES = { event: "HEC event", raw: "Raw", xml: "XML" };
+
+  function fillCustomSelect(entries, keep) {
+    customEntries = entries || [];
+    customSelect.replaceChildren(new Option(customEntries.length ? "None" : "None saved yet", ""),
+      ...customEntries.map((entry) => new Option(`${entry.name} (${MODE_NAMES[entry.mode] || entry.mode})`, entry.id)));
+    customSelect.value = customEntries.some((entry) => entry.id === keep) ? keep : "";
+    previousCustomId = customSelect.value;
+    refreshCustomControls();
+  }
+
+  function clearCustomSelection() {
+    customSelect.value = "";
+    previousCustomId = "";
+    customLoadedId = null;
+    refreshCustomControls();
+  }
+
+  async function loadCustomLogs() {
+    const data = await callApi("/api/custom-logs");
+    if (!data.success) {
+      customStatus(data.message || "Saved logs couldn't be loaded.", true);
+      return;
+    }
+    fillCustomSelect(data.entries, customSelect.value);
+  }
+
+  async function selectCustomLog() {
+    const request = ++customRequest;
+    const id = customSelect.value;
+    const hasOwnText = logInput.value.trim() && logInput.value !== loadedSampleText;
+    if (id && hasOwnText && !window.confirm("Replace the log you've entered with this saved log?")) {
+      customSelect.value = previousCustomId;
+      return;
+    }
+    previousCustomId = id;
+    refreshCustomControls();
+    if (!id) {
+      customLoadedId = null;
+      return;
+    }
+    const data = await callApi(`/api/custom-logs/${encodeURIComponent(id)}`);
+    if (request !== customRequest) return;
+    if (!data.success) {
+      customStatus(data.message || "That saved log couldn't be loaded.", true);
+      loadCustomLogs();
+      return;
+    }
+    // A saved log replaces any built-in sample, and brings its own send mode.
+    sampleSelect.value = "";
+    previousSampleId = "";
+    showSampleNote(undefined);
+    loadMissing(null);
+    $("apply-status").hidden = true;
+    logBeforeApply = null;
+    rawChosenForSample = false;
+    $("mode").value = data.mode;
+    logInput.value = data.log;
+    loadedSampleText = data.log;
+    customLoadedId = data.id;
+    $("custom-name").value = data.name;
+    customStatus(`Loaded "${data.name}".`);
+    refreshControls();
+    refreshCustomControls();
+    scheduleCheck();
+  }
+
+  async function saveCustomLog() {
+    const name = $("custom-name").value.trim();
+    const existing = customEntries.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+    if (existing && !window.confirm(`Replace the saved log "${existing.name}"?`)) return;
+    $("custom-save").disabled = true;
+    const data = await callApi("/api/custom-logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Requested-By": "ngsiem-logtester" },
+      body: JSON.stringify({ name, log: logInput.value, mode: $("mode").value }),
+    });
+    if (!data.success) {
+      customStatus(data.message || "The log couldn't be saved.", true);
+      refreshCustomControls();
+      return;
+    }
+    fillCustomSelect(data.entries, data.id);
+    customLoadedId = data.id;
+    loadedSampleText = logInput.value;
+    sampleSelect.value = "";
+    previousSampleId = "";
+    showSampleNote(undefined);
+    customStatus(data.message || `${data.replaced ? "Replaced" : "Saved"} "${name}".`, Boolean(data.message));
+  }
+
+  async function deleteCustomLog() {
+    const entry = customEntries.find((item) => item.id === customSelect.value);
+    if (!entry || !window.confirm(`Delete the saved log "${entry.name}" for everyone using this app?`)) return;
+    $("custom-delete").disabled = true;
+    const data = await callApi(`/api/custom-logs/${encodeURIComponent(entry.id)}`, {
+      method: "DELETE",
+      headers: { "X-Requested-By": "ngsiem-logtester" },
+    });
+    if (!data.success) {
+      customStatus(data.message || "The saved log couldn't be deleted.", true);
+      loadCustomLogs();
+      return;
+    }
+    customLoadedId = null;
+    fillCustomSelect(data.entries, "");
+    customStatus(data.message || `Deleted "${entry.name}". The log window wasn't changed.`, Boolean(data.message));
   }
 
   // ---------------------------------------------------------------- missing data
@@ -1125,6 +1261,7 @@
         mode: $("mode").value,
         // Only an unedited sample counts as that sample in the forensic log.
         sample_id: logInput.value === loadedSampleText ? sampleSelect.value : null,
+        custom_log_id: logInput.value === loadedSampleText ? customLoadedId : null,
         acknowledged_rules: acknowledged,
       }),
     });
@@ -1231,6 +1368,10 @@
     runCheck();
   });
   sampleSelect.addEventListener("change", selectSample);
+  customSelect.addEventListener("change", selectCustomLog);
+  $("custom-save").addEventListener("click", saveCustomLog);
+  $("custom-delete").addEventListener("click", deleteCustomLog);
+  $("custom-name").addEventListener("input", refreshCustomControls);
   $("templates-toggle").addEventListener("click", async () => {
     includeTemplates = !includeTemplates;
     const toggle = $("templates-toggle");
@@ -1281,6 +1422,8 @@
   });
   enhanceSelect(connectorSelect);
   enhanceSelect(sampleSelect, { searchable: true });
+  enhanceSelect(customSelect, { searchable: true });
+  loadCustomLogs();
   enhanceSelect($("mode"));
   // The server re-reads configured rules every RULE_REFRESH_MINUTES. The page asks once a minute
   // whether they changed (no Falcon call) and reloads its rule samples if so, keeping the selection.
