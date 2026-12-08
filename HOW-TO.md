@@ -76,7 +76,7 @@ For more detail, see [Running on a server](README.md#running-on-a-server-clients
 | 1 | **Data connector** | The connector whose parser will process your log |
 | 2 | **Built-in sample event** | Fills in a ready-made vendor or rule sample, or leave it as **None** to paste your own log |
 | 3 | **Raw log** | The log that will be sent. You can edit it freely |
-| 4 | **Send as** | Chooses how the log is sent: wrapped as an HEC event, or raw |
+| 4 | **Send as** | Chooses how the log is sent: wrapped as an HEC event, raw, or as XML |
 | 5 | **Clone connector and send log** | Sends the log. This button stays disabled until a connector and a log are both set |
 | 6 | **Settings** | Branding and contact details for this installation (Step 10) |
 
@@ -166,6 +166,7 @@ Samples are built against your tenant's real parsers and checked by simulating t
 
 - **A: HEC event** wraps each JSON object as `{"event": ...}`. Use this for JSON logs, which covers most vendor samples.
 - **B: Raw** sends the text as-is to the `/raw` endpoint. Use it for plain-text logs such as syslog, CSV or key=value, or when the parser expects the exact original bytes.
+- **XML** sends XML to the `/raw` endpoint. JSON objects are converted to XML first, one `<event>...</event>` document per object. A log that is already well-formed XML is sent exactly as written. Use it when the parser expects XML.
 - **C: Format JSON** pretty-prints the log and flags invalid JSON before you send it.
 
 ## Step 7: Send the log and acknowledge any rules that will fire
@@ -251,6 +252,7 @@ Settings are stored locally in `app_settings.json` and `branding/`. Git ignores 
 | Check that a rule fires | Pick the rule's sample, review the rule check (Step 5), send, and acknowledge |
 | Avoid firing rules | Edit the log until the badge shows no rules, or use a connector whose rules are disabled |
 | Send syslog, CSV or key=value text | Set **Send as** to **Raw** |
+| Send a JSON log as XML, or send XML | Set **Send as** to **XML** |
 | See what happened | Open **Verbose log**, or read `logs/forensic.jsonl` |
 | Find the test events | Search Advanced Event Search for `NGSIEM-LogTester-TEST` |
 

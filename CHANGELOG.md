@@ -11,6 +11,11 @@ MAJOR.MINOR.PATCH:
 Every change merged into `main` raises the version, and each release is tagged `vX.Y.Z` in GitHub.
 Versions before 2.2.0 were assigned afterwards, from the merges in the git history.
 
+## 2.3.0 (2026-12-08)
+- **XML send mode:** **Send as** gains an XML option. JSON events are converted to XML (one `<event>` document
+  per object) and sent to `/raw` as `application/xml`; well-formed XML is sent unchanged. The rule check
+  runs on the XML the parser will receive.
+
 ## 2.2.0 (2026-11-16)
 - **Missing data panel:** for a rule a single generated log can't fire, the operator picks example values
   or enters their own. Covers `correlate()` rules (with companion events built for each other source,

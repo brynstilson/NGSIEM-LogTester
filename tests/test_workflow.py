@@ -777,3 +777,47 @@ def test_build_ingest_url(url, mode, expected):
 
 def test_parse_log_wraps_a_single_object():
     assert parse_log('{"a": 1}') == [{"a": 1}]
+
+
+def test_xml_mode_converts_json_and_posts_to_raw_path(web, mock):
+    result = submit(web, log='[{"user": "alice", "tags": ["a", "b"]}, {"user": "bob"}]', mode="xml")
+    assert result["success"], result
+    sent = mock.ingested[0]
+    assert sent["path"] == "/services/collector/raw"
+    assert sent["content_type"].startswith("application/xml")
+    assert sent["body"].splitlines() == [
+        "<event><user>alice</user><tags>a</tags><tags>b</tags></event>",
+        "<event><user>bob</user></event>",
+    ]
+    assert clone_ids(mock) == []
+
+
+def test_xml_mode_sends_xml_unchanged(web, mock):
+    xml = '<?xml version="1.0"?>\n<Event><System><EventID>4625</EventID></System></Event>'
+    assert submit(web, log=f"  {xml}\n", mode="xml")["success"]
+    assert mock.ingested[0]["body"] == xml
+    assert mock.ingested[0]["path"] == "/services/collector/raw"
+
+
+@pytest.mark.parametrize("bad", [SYSLOG_LINE, "<Event><open></Event>",
+                                 '<!DOCTYPE a [<!ENTITY x "y">]><a>&x;</a>'])
+def test_xml_mode_refuses_text_that_is_neither_json_nor_xml(web, mock, bad):
+    result = submit(web, log=bad, mode="xml")
+    assert not result["success"]
+    assert mock.created == []
+
+
+def test_xml_mode_rule_check_sees_the_xml_text():
+    from rules import events_of
+    assert events_of('{"a": "<b>"}', "xml") == ["<event><a>&lt;b&gt;</a></event>"]
+    assert events_of("<x/>", "xml") == ["<x/>"]
+    assert events_of(SYSLOG_LINE, "xml") == []
+
+
+def test_xml_element_names_are_always_valid():
+    from xml_format import element_name, is_xml, to_xml
+    assert element_name("src ip") == "src_ip"
+    assert element_name("1st") == "_1st"
+    assert element_name("xmlField") == "_xmlField"
+    assert element_name("") == "_"
+    assert is_xml(to_xml({"a b": {"c:d": [1, [2, 3]]}, "9": None, "bad": "\x01ok"}))
