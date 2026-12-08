@@ -272,6 +272,17 @@
   </div>
 </dialog>
 
+<dialog id="custom-delete-dialog" aria-labelledby="custom-delete-title">
+  <h2 id="custom-delete-title">Delete saved log</h2>
+  <p id="custom-delete-text"></p>
+  <div class="field" id="custom-delete-password-row"><label for="custom-delete-password">Administrator password</label><input id="custom-delete-password" type="password" autocomplete="current-password"></div>
+  <p class="error" id="custom-delete-error" role="alert" hidden></p>
+  <div class="row end">
+    <button id="custom-delete-cancel" type="button">Cancel</button>
+    <button id="custom-delete-confirm" type="button" class="primary">Delete</button>
+  </div>
+</dialog>
+
 <dialog id="ack-dialog" aria-labelledby="ack-title">
   <h2 id="ack-title">Correlation rules will probably fire</h2>
   <p>Sending this log will probably trigger these configured rules in your tenant. They may raise detections, open cases or send notifications.</p>
@@ -1105,19 +1116,44 @@
     customStatus(data.message || `${data.replaced ? "Replaced" : "Saved"} "${name}".`, Boolean(data.message));
   }
 
+  // Deleting asks for the administrator password when the installation has one (APP_ADMIN_PASSWORD).
+  let entryToDelete = null;
+
+  function openDeleteCustomLog() {
+    entryToDelete = customEntries.find((item) => item.id === customSelect.value);
+    if (!entryToDelete) return;
+    // If the settings couldn't be read, ask anyway: the server decides whether the password is needed.
+    const needsPassword = !appSettings || appSettings.password_required;
+    $("custom-delete-text").textContent = `Delete the saved log "${entryToDelete.name}" for everyone using this app?`
+      + (needsPassword ? " Deleting a saved log needs the administrator password." : "");
+    $("custom-delete-password-row").hidden = !needsPassword;
+    $("custom-delete-password").value = "";
+    $("custom-delete-error").hidden = true;
+    $("custom-delete-confirm").disabled = false;
+    $("custom-delete-dialog").showModal();
+    if (needsPassword) $("custom-delete-password").focus();
+  }
+
   async function deleteCustomLog() {
-    const entry = customEntries.find((item) => item.id === customSelect.value);
-    if (!entry || !window.confirm(`Delete the saved log "${entry.name}" for everyone using this app?`)) return;
-    $("custom-delete").disabled = true;
+    const entry = entryToDelete;
+    if (!entry || $("custom-delete-confirm").disabled) return;  // already deleting
+    $("custom-delete-confirm").disabled = true;
     const data = await callApi(`/api/custom-logs/${encodeURIComponent(entry.id)}`, {
       method: "DELETE",
-      headers: { "X-Requested-By": "ngsiem-logtester" },
+      headers: { "X-Requested-By": "ngsiem-logtester", "X-Admin-Password": $("custom-delete-password").value },
     });
+    $("custom-delete-confirm").disabled = false;
     if (!data.success) {
-      customStatus(data.message || "The saved log couldn't be deleted.", true);
-      loadCustomLogs();
+      // A wrong password keeps the dialog open so it can be entered again.
+      $("custom-delete-error").textContent = data.message || "The saved log couldn't be deleted.";
+      $("custom-delete-error").hidden = false;
+      $("custom-delete-password").select();
+      if (/no longer exists/.test(data.message || "")) loadCustomLogs();
       return;
     }
+    $("custom-delete-password").value = "";
+    $("custom-delete-dialog").close();
+    entryToDelete = null;
     customLoadedId = null;
     fillCustomSelect(data.entries, "");
     customStatus(data.message || `Deleted "${entry.name}". The log window wasn't changed.`, Boolean(data.message));
@@ -1370,7 +1406,14 @@
   sampleSelect.addEventListener("change", selectSample);
   customSelect.addEventListener("change", selectCustomLog);
   $("custom-save").addEventListener("click", saveCustomLog);
-  $("custom-delete").addEventListener("click", deleteCustomLog);
+  $("custom-delete").addEventListener("click", openDeleteCustomLog);
+  $("custom-delete-confirm").addEventListener("click", deleteCustomLog);
+  $("custom-delete-cancel").addEventListener("click", () => $("custom-delete-dialog").close());
+  $("custom-delete-password").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") deleteCustomLog();
+  });
+  // The password never stays in the page after the dialog closes, however it closes.
+  $("custom-delete-dialog").addEventListener("close", () => { $("custom-delete-password").value = ""; });
   $("custom-name").addEventListener("input", refreshCustomControls);
   $("templates-toggle").addEventListener("click", async () => {
     includeTemplates = !includeTemplates;

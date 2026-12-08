@@ -188,7 +188,10 @@ Under "Built-in sample event", the **Saved custom log** dropdown lists logs that
   after you confirm.
 - **Load:** choosing an entry fills the log window and sets its send mode. It clears the built-in sample
   selection, and choosing a built-in sample clears it in turn.
-- **Delete:** **Delete saved log** removes the selected entry. The log window is left as it is.
+- **Delete:** **Delete saved log** removes the selected entry, after confirming. When `APP_ADMIN_PASSWORD`
+  is set, deleting needs that administrator password, with the same lockout after wrong passwords as
+  the settings. Without it, as with the settings, anyone who can open the page can delete. Saving and
+  loading never need it. The log window is left as it is.
 - **Current timestamps:** write `{{ISO_MS}}`, `{{ISO}}`, `{{EPOCH}}` or any other token the built-in
   samples use, and it is replaced with the current time each time the entry is loaded. The tokens are
   only filled on loading: a log sent straight from the window is sent exactly as written.

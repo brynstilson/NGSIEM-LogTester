@@ -11,6 +11,10 @@ MAJOR.MINOR.PATCH:
 Every change merged into `main` raises the version, and each release is tagged `vX.Y.Z` in GitHub.
 Versions before 2.2.0 were assigned afterwards, from the merges in the git history.
 
+## 2.4.1 (2026-12-08)
+- Deleting a saved custom log needs the administrator password (`APP_ADMIN_PASSWORD`) when one is set,
+  entered in a confirmation dialog, with the same lockout after wrong passwords as the settings.
+
 ## 2.4.0 (2026-12-08)
 - **Saved custom logs:** operators can save the log window and its send mode under a name, and load
   or delete it from a new **Saved custom log** dropdown under the built-in samples. Entries are shared

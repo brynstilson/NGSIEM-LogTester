@@ -22,12 +22,16 @@ def paths(tmp_path):
     return {"custom": tmp_path / "custom_logs.json", "forensic": tmp_path / "logs" / "forensic.jsonl", "tmp": tmp_path}
 
 
-@pytest.fixture
-def web(paths):
+def make_web(paths, admin_password=""):
     client = FalconClient("id", "secret", "http://127.0.0.1:1", timeout=1)
     return create_app(client, forensic=ForensicLog(paths["forensic"]),
                       app_settings=AppSettings(paths["tmp"] / "s.json", paths["tmp"] / "b"),
-                      custom_logs=CustomLogs(paths["custom"])).test_client()
+                      custom_logs=CustomLogs(paths["custom"]), admin_password=admin_password).test_client()
+
+
+@pytest.fixture
+def web(paths):
+    return make_web(paths)
 
 
 def save(web, name="Failed logon", log=XML, mode="xml", headers=HEADERS):
@@ -126,3 +130,47 @@ def test_page_shows_the_saved_log_selector_below_the_built_in_one(web):
     page = web.get("/").get_data(as_text=True)
     assert page.index('id="sample"') < page.index('id="custom"') < page.index('id="log"')
     assert "{{ISO_MS}}" in page
+
+
+ADMIN = "admin-pass-123"
+
+
+def names(web):
+    return [e["name"] for e in web.get("/api/custom-logs").get_json()["entries"]]
+
+
+@pytest.mark.parametrize("password", [None, "", "wrong"])
+def test_delete_needs_the_administrator_password_when_one_is_set(paths, password):
+    web = make_web(paths, admin_password=ADMIN)
+    entry_id = save(web).get_json()["id"]  # Saving doesn't need it.
+    headers = HEADERS if password is None else {**HEADERS, "X-Admin-Password": password}
+    response = web.delete(f"/api/custom-logs/{entry_id}", headers=headers)
+    assert response.status_code == 403
+    assert names(web) == ["Failed logon"]
+    assert [r["event"] for r in records(paths)] == ["custom_log_saved"]
+
+
+def test_delete_with_the_administrator_password_succeeds(paths):
+    web = make_web(paths, admin_password=ADMIN)
+    entry_id = save(web).get_json()["id"]
+    response = web.delete(f"/api/custom-logs/{entry_id}", headers={**HEADERS, "X-Admin-Password": ADMIN})
+    assert response.get_json()["success"]
+    assert names(web) == []
+    assert records(paths)[-1]["event"] == "custom_log_deleted"
+
+
+def test_repeated_wrong_delete_passwords_lock_the_address_out(paths):
+    web = make_web(paths, admin_password=ADMIN)
+    entry_id = save(web).get_json()["id"]
+    wrong = {**HEADERS, "X-Admin-Password": "nope"}
+    codes = [web.delete(f"/api/custom-logs/{entry_id}", headers=wrong).status_code for _ in range(5)]
+    assert codes == [403] * 5
+    # Locked out now, even with the right password.
+    right = {**HEADERS, "X-Admin-Password": ADMIN}
+    assert web.delete(f"/api/custom-logs/{entry_id}", headers=right).status_code == 429
+    assert names(web) == ["Failed logon"]
+
+
+def test_page_has_the_delete_password_dialog(web):
+    page = web.get("/").get_data(as_text=True)
+    assert 'id="custom-delete-dialog"' in page and 'id="custom-delete-password" type="password"' in page

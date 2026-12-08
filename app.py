@@ -549,7 +549,9 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
 
     @app.delete("/api/custom-logs/<entry_id>")
     def delete_custom_log(entry_id):
-        refusal = page_refusal()
+        # Deleting needs the administrator password when APP_ADMIN_PASSWORD is set, with the same
+        # lockout after wrong passwords as the settings.
+        refusal = admin_refusal()
         if refusal:
             return refusal
         entry = custom_logs.delete(entry_id)

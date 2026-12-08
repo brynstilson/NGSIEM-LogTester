@@ -126,7 +126,7 @@ The **Saved custom log** dropdown, under the built-in samples, holds logs saved 
 1. Put the log in **Raw log** and choose its **Send as** mode (Step 6).
 2. Type a name in the box, such as `Windows failed logon`, and click **Save current log**. Using an existing name replaces that log after you confirm.
 3. Later, choose it from **Saved custom log**. The log and its send mode are filled in.
-4. To remove it, select it and click **Delete saved log**.
+4. To remove it, select it and click **Delete saved log**. If your installation has an administrator password, you'll be asked for it before the log is deleted.
 
 To keep timestamps current, write `{{ISO_MS}}` (or `{{ISO}}`, `{{EPOCH}}`) where the time goes. It is replaced with the current time each time you load the log.
 
