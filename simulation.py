@@ -34,17 +34,22 @@ class Simulation:
         doc = self.parser(name)
         return lineage_for(doc["script"]) if doc else None
 
-    def run(self, name, rawstring):
-        """A Result for rawstring parsed by the named parser, or None if that parser isn't available."""
+    def run(self, name, rawstring, fields=None):
+        """A Result for rawstring parsed by the named parser, or None if that parser isn't available.
+
+        fields: ones the event has before parsing, such as the Falcon LogScale Collector's metadata.
+        """
         doc = self.parser(name)
         if not doc:
             return None
-        key = (doc["name"], doc["version"], rawstring)
+        if fields is None:
+            fields = getattr(rawstring, "fields", None)  # A CollectedEvent carries its own.
+        key = (doc["name"], doc["version"], str(rawstring), tuple(sorted((fields or {}).items())))
         with self._lock:
             if key in self._results:
                 self._results.move_to_end(key)
                 return self._results[key]
-        result = simulate(doc["script"], rawstring, doc["tag_fields"])
+        result = simulate(doc["script"], str(rawstring), doc["tag_fields"], fields)
         with self._lock:
             self._results[key] = result
             while len(self._results) > RESULT_CACHE:

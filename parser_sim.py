@@ -664,8 +664,9 @@ class Simulator:
         self.stages = parse_script(script)
         self.steps = 0
 
-    def run(self, rawstring, tag_fields=()):
-        event = _Event({"@rawstring": rawstring})
+    def run(self, rawstring, tag_fields=(), fields=None):
+        """fields: ones the event already has before parsing, such as a log shipper's metadata."""
+        event = _Event({**{str(k): str(v) for k, v in (fields or {}).items()}, "@rawstring": str(rawstring)})
         result = Result(fields={}, tag_fields=list(tag_fields))
         self.steps = 0
         try:
@@ -1938,10 +1939,10 @@ def simulator_for(script):
     return value
 
 
-def simulate(script, rawstring, tag_fields=()):
+def simulate(script, rawstring, tag_fields=(), fields=None):
     """Run a parser script on one raw event. Returns a Result."""
     try:
         sim = simulator_for(script)
     except SimError as exc:
         return Result(fields={"@rawstring": rawstring}, error=f"Couldn't read the parser: {exc}", tag_fields=list(tag_fields))
-    return sim.run(rawstring, tag_fields)
+    return sim.run(rawstring, tag_fields, fields)

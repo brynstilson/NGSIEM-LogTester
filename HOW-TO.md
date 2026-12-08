@@ -180,6 +180,7 @@ Samples are built against your tenant's real parsers and checked by simulating t
 - **A: HEC event** wraps each JSON object as `{"event": ...}`. Use this for JSON logs, which covers most vendor samples.
 - **B: Raw** sends the text as-is to the `/raw` endpoint. Use it for plain-text logs such as syslog, CSV or key=value, or when the parser expects the exact original bytes.
 - **XML** sends XML to the `/raw` endpoint. JSON objects are converted to XML first, one `<event>...</event>` document per object. A log that is already well-formed XML is sent exactly as written. Use it when the parser expects XML.
+- **Send Windows event XML as the Falcon LogScale Collector would** (on by default): Windows event XML is sent the way a host running the Falcon LogScale Collector ships it, with its `@collect.*` fields and, for the render formats, `windows.*` fields, to the HEC event endpoint whatever **Send as** says. Pick the collector's `format` to match your collector configuration (`renderFieldsWithXML` is its default) and, if you like, its source name. Untick it to send the bare XML.
 - **C: Format JSON** pretty-prints the log and flags invalid JSON before you send it.
 
 ## Step 7: Send the log and acknowledge any rules that will fire
@@ -266,6 +267,7 @@ Settings are stored locally in `app_settings.json` and `branding/`. Git ignores 
 | Avoid firing rules | Edit the log until the badge shows no rules, or use a connector whose rules are disabled |
 | Send syslog, CSV or key=value text | Set **Send as** to **Raw** |
 | Send a JSON log as XML, or send XML | Set **Send as** to **XML** |
+| Test Windows events as a Falcon LogScale Collector sends them | Leave **Send Windows event XML as the Falcon LogScale Collector would** ticked, and match its format to your collector |
 | Reuse a log of my own | Save it under **Saved custom log**, then pick it from that list next time |
 | See what happened | Open **Verbose log**, or read `logs/forensic.jsonl` |
 | Find the test events | Search Advanced Event Search for `NGSIEM-LogTester-TEST` |

@@ -10,6 +10,7 @@ from cql import FALSE, TRUE, UNKNOWN, Evaluator, parse_rule, tokenize
 from falcon_client import FalconError
 from field_model import PREFIX, PROFILES, EventView, ParsedView, example_value, profile_for_rule, raw_value_for, text_fields
 from sample_events import MARKER, render_sample
+from windows_collector import collected_events
 from xml_format import is_xml, to_xml
 
 LIKELY, UNCERTAIN, UNLIKELY, NEEDS_EVENTS, NOT_APPLICABLE = (
@@ -208,11 +209,16 @@ class RuleBook:
 
 # ---------------------------------------------------------------- judging a submission
 
-def events_of(text, mode):
+def events_of(text, mode, collector=None):
     """The events a submission would produce, as objects or plain text lines.
 
     XML mode yields the XML text the parser will receive: JSON objects converted, or the XML as pasted.
+    With the Falcon LogScale Collector simulation on, Windows event XML yields CollectedEvents in any
+    mode: the @rawstring the collector sends, carrying its @collect.* and windows.* fields.
     """
+    collected = collected_events(text, collector)
+    if collected:
+        return collected
     try:
         parsed = json.loads(text)
     except (ValueError, TypeError):
@@ -354,8 +360,8 @@ def judge(rule_info, events, parser, simulation=None):
             "simulated": simulated}
 
 
-def evaluate(rules, text, mode, parser, simulation=None):
-    events = events_of(text, mode)
+def evaluate(rules, text, mode, parser, simulation=None, collector=None):
+    events = events_of(text, mode, collector)
     results = []
     for rule in rules:
         parser_for_rule = parser or rule["parser"]

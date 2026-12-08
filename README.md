@@ -76,6 +76,7 @@ are tagged `vX.Y.Z` in GitHub.
 | `app.py` | Web routes, and opening and closing forensic records |
 | `workflow.py` | Clone, get credentials, send the log, delete the clone. Timeouts and retries are in `Settings` |
 | `custom_logs.py` | Operators' saved custom logs: storing, listing, replacing and deleting them |
+| `windows_collector.py` | Falcon LogScale Collector simulation: `@collect.*` and `windows.*` fields for Windows event XML |
 | `xml_format.py` | XML send mode: converts JSON events to XML and checks that pasted XML is well formed |
 | `sample_events.py` | The built-in synthetic sample events |
 | `rules.py` | Loading correlation rules, judging a submission against them, and building rule templates |
@@ -559,7 +560,7 @@ submission:
 
 | Event | Contents |
 | --- | --- |
-| `submission_started` | OS user, client address, API client ID, Falcon URL, connector ID, send mode, the sample or rule template ID if unedited, the saved custom log ID and name if unedited, the correlation rule check (checked or unavailable, how many rules, and the rules you acknowledged), the full submitted log and its SHA-256 |
+| `submission_started` | OS user, client address, API client ID, Falcon URL, connector ID, send mode, the Falcon LogScale Collector settings if they applied, the sample or rule template ID if unedited, the saved custom log ID and name if unedited, the correlation rule check (checked or unavailable, how many rules, and the rules you acknowledged), the full submitted log and its SHA-256 |
 | `source_parser_stored` | Pull connectors only: the source connector ID and its parser |
 | `clone_created` | Clone ID, name, parser, source type, and the catalog connector it was built from |
 | `clone_delete_refused` | Clone details and why the delete limiter refused. Followed by `clone_delete_failed` |
@@ -606,6 +607,53 @@ is sent as `<event><user>alice</user><tags>a</tags><tags>b</tags></event>`. Keys
 element names have invalid characters replaced with `_` (and a leading `_` added if needed). A log that
 isn't JSON must be one well-formed XML document; it is sent unchanged. DOCTYPE and ENTITY declarations are
 refused. The rule check and parser simulation run on the XML the parser will receive.
+
+## Falcon LogScale Collector simulation (Windows events)
+
+Hosts that ship Windows event logs with the Falcon LogScale Collector don't send bare event XML. The
+collector's Windows Event Log source (`type: wineventlog`) adds `@collect.*` metadata and, depending
+on its `format` setting, `windows.*` fields. **Send Windows event XML as the Falcon LogScale Collector
+would**, under **Send as** and on by default, sends Windows event XML the same way.
+
+It applies when the log is Windows event XML: one `<Event>` document with `System/EventID`, or one per
+line. Other logs are unaffected. The rule check and parser simulation see the same fields.
+
+| Collector format | `@rawstring` | Fields added besides `@collect.*` |
+| --- | --- | --- |
+| `renderFieldsWithXML` (collector default) | The rendered event message | `windows.<System property>`, `windows.EventData.<name>`, `windows.XML` |
+| `renderFieldsOnly` | The rendered event message | `windows.<System property>`, `windows.EventData.<name>` |
+| `xmlOnly` | The event XML | None |
+| `xmlWithMessage` | The event XML | `windows.Message` |
+
+Every event gets `@collect.host` (the event's `Computer`), `@collect.id`, `@collect.source_name` (the
+source name box, `windows_events` by default), `@collect.source_type` (`wineventlog`),
+`@collect.timestamp`, `@collect.timezone`, `@collect.timezone_offset` and `@collect.channel` (the
+event's `Channel`). System properties are `Provider`, `EventID`, `Version`, `Level`, `Task`, `Opcode`,
+`Keywords`, `TimeCreated`, `EventRecordID`, `ProcessID`, `Channel` and `Computer`, unrendered (a Level
+of 4, not "Information"). `UserData` values are sent as `windows.EventData.<name>`, as the collector does.
+
+- **Message:** taken from `<RenderingInfo><Message>` when the XML has one. Otherwise the tool renders
+  messages Microsoft documents (Service Control Manager 7036, used by the built-in sample) and falls back
+  to the XML, which is what the collector does when a message can't be rendered.
+- **How it's sent:** the collector ships through LogScale's own ingest API. The tool sends through the
+  cloned connector's HEC event endpoint instead: one JSON object per event, with the message or XML as
+  `event` (which becomes `@rawstring`), the collector's fields in `fields`, and `time` from
+  `TimeCreated`. This happens in every **Send as** mode, because the `/raw` endpoint can't carry fields.
+- **Forensic log:** `submission_started` records the collector settings used.
+
+**Not documented, so chosen here** (check them against a real collector's events, for example with
+**Verify in NG-SIEM**):
+
+- `@collect.id`: the metadata reference calls it "The unique ID of the collector"; the Windows source
+  page calls it a unique identifier for the event. The tool uses a stable ID per installation.
+- `@collect.timestamp` is sent as epoch milliseconds and `@collect.timezone_offset` as `+HH:MM`.
+- Whether NG-SIEM keeps `@`-prefixed names given in HEC `fields` exactly as the collector's own
+  ingest API does.
+
+Sources: [Log Collector Metadata](https://library.humio.com/falcon-logscale-collector/log-collector-metadata-list.html),
+[Windows Event Log Source](https://library.humio.com/falcon-logscale-collector/log-collector-config-common-source-windows.html),
+[Sinks](https://library.humio.com/falcon-logscale-collector/log-collector-config-common-sinks.html) and
+[Ingesting with HTTP Event Collector (HEC)](https://library.humio.com/logscale-api/log-shippers-hec.html).
 
 ## Tests
 

@@ -839,3 +839,44 @@ def test_submitting_a_saved_custom_log_records_which_one(mock, forensic_path, tm
     web.post("/api/submit", json={"connector_id": "conn-okta", "log": LOG, "mode": "event", "custom_log_id": "nope"})
     last = [r for r in records(forensic_path) if r["event"] == "submission_started"][-1]
     assert last["custom_log_id"] is None
+
+
+COLLECTOR = {"enabled": True, "format": "renderFieldsWithXML", "source_name": "dc_security"}
+
+
+@pytest.mark.parametrize("mode", ["event", "raw", "xml"])
+def test_windows_xml_is_sent_as_the_logscale_collector_would(web, mock, forensic_path, mode):
+    text = render_sample("windows-system")
+    result = web.post("/api/submit", json={"connector_id": "conn-okta", "log": text, "mode": mode,
+                                           "collector": COLLECTOR}).get_json()
+    assert result["success"], result
+    sent = mock.ingested[0]
+    assert sent["path"] == "/services/collector"
+    payload = json.loads(sent["body"])
+    assert payload["event"] == "The NGSIEM-LogTester-TEST Service service entered the running state."
+    assert payload["fields"]["@collect.source_type"] == "wineventlog"
+    assert payload["fields"]["@collect.source_name"] == "dc_security"
+    assert payload["fields"]["@collect.channel"] == "System"
+    assert payload["fields"]["windows.XML"] == text
+    started = next(r for r in records(forensic_path) if r["event"] == "submission_started")
+    assert started["falcon_logscale_collector"]["format"] == "renderFieldsWithXML"
+    assert any("Falcon LogScale Collector" in e["title"] for e in result["log"])
+
+
+def test_collector_setting_leaves_other_logs_alone(web, mock):
+    assert web.post("/api/submit", json={"connector_id": "conn-okta", "log": LOG, "mode": "event",
+                                         "collector": COLLECTOR}).get_json()["success"]
+    assert json.loads(mock.ingested[0]["body"]) == {"event": json.loads(LOG)}
+
+
+def test_bad_collector_settings_are_refused_before_cloning(web, mock):
+    result = web.post("/api/submit", json={"connector_id": "conn-okta", "log": render_sample("windows-system"),
+                                           "mode": "raw", "collector": {**COLLECTOR, "format": "csv"}}).get_json()
+    assert not result["success"] and mock.created == []
+
+
+def test_rule_check_reports_when_the_collector_applies(web):
+    text = render_sample("windows-system")
+    on = web.post("/api/evaluate", json={"log": text, "mode": "raw", "collector": COLLECTOR}).get_json()
+    off = web.post("/api/evaluate", json={"log": text, "mode": "raw"}).get_json()
+    assert on["collector_applies"] is True and off["collector_applies"] is False
