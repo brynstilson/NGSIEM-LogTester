@@ -1,0 +1,7 @@
+# For the desktop window and the portable executable (python build_desktop.py).
+pywebview>=5.3
+pyinstaller>=6.10
+# Linux uses Qt WebEngine for the window; Windows uses the built-in WebView2 and macOS WebKit.
+PyQt6>=6.6; sys_platform == "linux"
+PyQt6-WebEngine>=6.6; sys_platform == "linux"
+qtpy>=2.4; sys_platform == "linux"

@@ -11,7 +11,9 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent
+from paths import data_dir
+
+APP_DIR = data_dir()
 MAX_NAME = 80
 MAX_LOG_CHARS = 256 * 1024
 MAX_ENTRIES = 500

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NG-SIEM Log Tester: Falcon API credentials</title>
+<style nonce="{{ csp_nonce }}">
+  :root { --bg: #f5f6f8; --panel: #fff; --text: #1c2128; --muted: #5d6673; --line: #d5dae1; --accent: #c8102e; --bad: #a3141f; --ok: #17663a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151a; --panel: #1b2027; --text: #e6e9ef; --muted: #9aa4b2; --line: #333b47; --accent: #e0334c; --bad: #ff9098; --ok: #6fd69b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lede, .hint { color: var(--muted); }
+  .hint { font-size: 13px; margin: 6px 0 0; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  input, select { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+  button { font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .6; cursor: default; }
+  .error { color: var(--bad); font-weight: 600; margin-top: 12px; }
+  code { font: 13px ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect to the Falcon API</h1>
+  <p class="lede">{{ intro }}</p>
+  <section>
+    <label for="client-id">API client ID</label>
+    <input id="client-id" autocomplete="off" spellcheck="false" maxlength="200" value="{{ client_id }}">
+    <label for="client-secret">API client secret</label>
+    <input id="client-secret" type="password" autocomplete="off" maxlength="200" placeholder="{{ secret_placeholder }}">
+    <label for="cloud">Falcon cloud</label>
+    <select id="cloud">
+      {% for name, url in clouds %}<option value="{{ url }}"{% if url == base_url %} selected{% endif %}>{{ name }}: {{ url }}</option>{% endfor %}
+    </select>
+    <p class="hint">The API client needs NGSIEM Data Connections (Read and Write) and Correlation Rules (Read). NGSIEM Parsers (Read) adds parser simulation, and NGSIEM (Write) adds Verify in NG-SIEM.</p>
+    <p class="hint">Saved to <code>{{ env_path }}</code>, readable only by your account where the system allows it.</p>
+    <p class="error" id="error" role="alert" hidden></p>
+    <div class="row">
+      {% if can_cancel %}<button id="cancel" type="button">Cancel</button>{% endif %}
+      <button id="save" type="button" class="primary">Test and save</button>
+    </div>
+  </section>
+</main>
+<script nonce="{{ csp_nonce }}">
+  const $ = (id) => document.getElementById(id);
+  async function save() {
+    $("save").disabled = true;
+    $("save").textContent = "Testing...";
+    $("error").hidden = true;
+    let data;
+    try {
+      const response = await fetch("/api/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-By": "ngsiem-logtester" },
+        body: JSON.stringify({ client_id: $("client-id").value, client_secret: $("client-secret").value, base_url: $("cloud").value }),
+      });
+      data = await response.json();
+    } catch (err) {
+      data = { success: false, message: `The app's server could not be reached: ${err.message}` };
+    }
+    if (data.success) {
+      $("save").textContent = "Starting...";
+      // The launcher switches to the main app; give it a moment, then load it.
+      setTimeout(() => { location.href = "/"; }, 400);
+      return;
+    }
+    $("error").textContent = data.message || "The credentials couldn't be saved.";
+    $("error").hidden = false;
+    $("save").disabled = false;
+    $("save").textContent = "Test and save";
+  }
+  $("save").addEventListener("click", save);
+  $("client-secret").addEventListener("keydown", (event) => { if (event.key === "Enter") save(); });
+  const cancel = $("cancel");
+  if (cancel) cancel.addEventListener("click", async () => {
+    await fetch("/api/setup/cancel", { method: "POST", headers: { "X-Requested-By": "ngsiem-logtester" } });
+    setTimeout(() => { location.href = "/"; }, 200);
+  });
+</script>
+</body>
+</html>

@@ -9,3 +9,5 @@ custom_logs.json
 branding/
 cache/
 reports/
+build/
+*.spec

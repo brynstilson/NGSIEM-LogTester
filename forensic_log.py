@@ -5,7 +5,9 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_PATH = Path(__file__).resolve().parent / "logs" / "forensic.jsonl"
+from paths import data_dir
+
+DEFAULT_PATH = data_dir() / "logs" / "forensic.jsonl"
 
 
 class ForensicLog:

@@ -9,7 +9,9 @@ import re
 import threading
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent
+from paths import data_dir
+
+APP_DIR = data_dir()
 DEFAULT_TITLE = "NG-SIEM Log Tester"
 MAX_LOGO_BYTES = 1024 * 1024
 # Raster images only. An SVG can carry script, and the logo is served from the app's own origin.

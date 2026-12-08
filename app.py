@@ -11,10 +11,11 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, render_template, request, send_file
+from flask import Flask, g, jsonify, redirect, render_template, request, send_file
 from werkzeug.serving import WSGIRequestHandler
 
 from app_settings import AppSettings, SettingsError
+from paths import data_dir, resource_dir
 from security import LOOPBACK_NAMES, RateLimiter, Throttle, host_allowed, parse_allowed_hosts, password_matches
 
 from falcon_client import ActivityLog, FalconClient, FalconError
@@ -51,12 +52,13 @@ MAX_CONNECTOR_ID = 200
 def read_version():
     """The build version from the VERSION file in the repository (MAJOR.MINOR.PATCH)."""
     try:
-        return (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip() or "unknown"
+        return (resource_dir() / "VERSION").read_text(encoding="utf-8").strip() or "unknown"
     except OSError:
         return "unknown"
 
 
 APP_VERSION = read_version()
+DESKTOP_COOKIE = "ngsiem_logtester_desktop"
 SUBMIT_RULES_MAX_AGE = 60        # seconds: configured rules older than this are re-read at submit
 FALCON_REQUESTS_PER_MINUTE = 30   # per client address, for the routes that call the Falcon API
 CONNECTOR_LIST_MIN_AGE = 30       # seconds before an unknown connector ID may trigger a new listing
@@ -69,8 +71,10 @@ RECENT_SUBMISSIONS = 50  # kept in memory so they can be verified in NG-SIEM aft
 
 def create_app(client=None, settings=None, forensic=None, app_settings=None, admin_password=None,
                access_password=None, allowed_hosts=None, throttle=None, rate_limiter=None, clock=time.monotonic,
-               rule_refresh_minutes=None, simulation=None, custom_logs=None):
-    app = Flask(__name__)
+               rule_refresh_minutes=None, simulation=None, custom_logs=None, desktop_token=None):
+    """desktop_token: set by the desktop launcher. Every request must then carry the cookie the app's own
+    window receives at /desktop-login, so other programs on the machine can't use the local server."""
+    app = Flask(__name__, template_folder=str(resource_dir() / "templates"))
     app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
     app_settings = app_settings or AppSettings()
     custom_logs = custom_logs or CustomLogs()
@@ -171,6 +175,11 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
         g.csp_nonce = secrets.token_urlsafe(16)
         if not host_allowed(request.host, allowed_hosts):
             return jsonify(success=False, message="Unknown host name. Add it to APP_ALLOWED_HOSTS.", log=[]), 421
+        if desktop_token:
+            if request.endpoint == "desktop_login":
+                return None
+            if not password_matches(request.cookies.get(DESKTOP_COOKIE), desktop_token):
+                return jsonify(success=False, message="Open NG-SIEM Log Tester from its own window.", log=[]), 403
         g.operator_login = None
         if access_password:
             refusal = locked_out("access")
@@ -196,6 +205,15 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
                 response.headers["Retry-After"] = str(wait)
                 return response
         return None
+
+    @app.get("/desktop-login")
+    def desktop_login():
+        """The desktop window's first page: trades the launch token for a session cookie."""
+        if not desktop_token or not password_matches(request.args.get("token"), desktop_token):
+            return jsonify(success=False, message="Open NG-SIEM Log Tester from its own window.", log=[]), 403
+        response = redirect("/")
+        response.set_cookie(DESKTOP_COOKIE, desktop_token, httponly=True, samesite="Strict", path="/")
+        return response
 
     @app.after_request
     def security_headers(response):
@@ -804,7 +822,7 @@ def listen_address(environ=os.environ):
 if __name__ == "__main__":
     import sys
 
-    load_dotenv()
+    load_dotenv(data_dir() / ".env")
     bind_host, bind_port, bind_warnings, bind_errors = listen_address()
     for error in bind_errors:
         print(f"ERROR: {error}", file=sys.stderr, flush=True)
