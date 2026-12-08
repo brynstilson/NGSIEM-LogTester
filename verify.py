@@ -100,7 +100,10 @@ def verify(client, submission, rules, simulation, judge, log, now=None):
     for event in events[:5]:
         real = as_result(event)
         raw = event.get("@rawstring", "")
-        simulated = simulation.run(parser, raw) if simulation is not None and parser and raw else None
+        # Fields that arrived with the event, such as the Falcon LogScale Collector's, are there before parsing.
+        shipped = {k: str(v) for k, v in event.items() if k.startswith(("@collect.", "windows.")) and v is not None}
+        simulated = (simulation.run(parser, raw, shipped or None)
+                     if simulation is not None and parser and raw else None)
         verdicts = []
         for rule in rules:
             result = judge(rule, [raw], parser, RealParse(real, parser))

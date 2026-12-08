@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import requests
 
 from falcon_client import REDACTED, DeleteRefused, FalconError, api_errors, first_resource
+from windows_collector import hec_body, windows_events
 from xml_format import to_xml, xml_problem
 
 MODE_EVENT = "event"
@@ -115,6 +116,24 @@ def prepare_log(text, mode, log):
     body, content_type = build_payload(text, events, mode)
     log.info(f"Validated log: {len(events)} event(s), {len(body)} characters, {mode} mode.")
     return body, content_type
+
+
+def prepare_collected(text, collector, log):
+    """(body, content type) for Windows event XML sent as the Falcon LogScale Collector would, or None.
+
+    Applies in every send mode when the collector simulation is on: the collector's fields can only
+    travel in HEC's `fields` object, so these events always go to the HEC event endpoint.
+    """
+    if not collector:
+        return None
+    documents = windows_events(text)
+    if not documents:
+        return None
+    body = hec_body(text, collector)
+    log.info(f"Windows event XML: sending {len(documents)} event(s) as the Falcon LogScale Collector would "
+             f"(format {collector['format']}, source {collector['source_name']}), with its @collect.* fields, "
+             "to the HEC event endpoint.", body[:4000])
+    return body, "application/json"
 
 
 def build_ingest_url(ingest_url, mode):
@@ -325,13 +344,19 @@ def delete_clone(client, clone, settings, log, record=lambda event, **fields: No
     return failure
 
 
-def submit_log(client, connection, text, mode, settings, log, record=lambda event, **fields: None):
+def submit_log(client, connection, text, mode, settings, log, record=lambda event, **fields: None, collector=None):
     """Run the whole workflow. Returns the clone's details, or raises FalconError.
 
     `record` receives forensic events as they happen, so a clone stays traceable even if the
-    process dies before the workflow finishes.
+    process dies before the workflow finishes. `collector`: the Falcon LogScale Collector simulation
+    settings for Windows events, or None.
     """
-    body, content_type = prepare_log(text, mode, log)
+    collected = prepare_collected(text, collector, log)
+    if collected:
+        body, content_type = collected
+        mode = MODE_EVENT
+    else:
+        body, content_type = prepare_log(text, mode, log)
 
     parser = connection.get("parser_name")
     pull = is_pull(connection)

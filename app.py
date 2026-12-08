@@ -28,6 +28,7 @@ from suggest import apply_suggestion
 from verify import verify
 from sample_events import SAMPLE_IDS, fill_tokens, list_samples, render_sample
 from custom_logs import CustomLogError, CustomLogs
+from windows_collector import parse_config as parse_collector
 from workflow import MODE_EVENT, MODES, Settings, connector_section, is_pull, submit_log
 
 
@@ -233,15 +234,22 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
             return (entry or {}).get("parser") or (rule["parser"] if rule else None)
         return next((key for key, profile in PROFILES.items() if profile.get("sample") == sample_id), None)
 
-    def rule_check(text, mode, connection_id, log, sample_id=None, include_templates=False, max_age=None):
+    def rule_check(text, mode, connection_id, log, sample_id=None, include_templates=False, max_age=None, collector=None):
         """Judge a submission against configured rules, and templates too if the operator loaded them."""
         rules, error = rulebook.load(log, include_templates=include_templates, max_age=max_age)
         parser = parser_for(connection_id, log) or sample_parser(sample_id)
-        checked = evaluate(rules, text, mode, parser, simulation)
+        checked = evaluate(rules, text, mode, parser, simulation, collector)
         checked["parser"] = parser
         return rules, checked, error
 
-    def simulation_summary(text, mode, parser):
+    def collector_from(data):
+        """The request's Falcon LogScale Collector settings, or None. Unusable settings count as off."""
+        try:
+            return parse_collector(data.get("collector"))
+        except ValueError:
+            return None
+
+    def simulation_summary(text, mode, parser, collector=None):
         """The simulated parsed event(s) for the page's information icon, or None."""
         if not parser or not simulation.active:
             return None
@@ -251,7 +259,7 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
                     "message": "The parser couldn't be read, so field names are approximate. "
                                "Check that the API client has the NGSIEM Parsers: Read scope."}
         events = []
-        for event in events_of(text, mode)[:5]:
+        for event in events_of(text, mode, collector)[:5]:
             result = simulation.run(parser, raw_of(event))
             if result is None:
                 continue
@@ -413,8 +421,10 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
             return jsonify(success=False, message="Expected a JSON request."), 415
         log = ActivityLog()
         text = data.get("log") if isinstance(data.get("log"), str) else ""
+        collector = collector_from(data)
         rules, checked, error = rule_check(text, data.get("mode", MODE_EVENT), data.get("connector_id"), log,
-                                           data.get("sample_id"), data.get("include_templates") is True)
+                                           data.get("sample_id"), data.get("include_templates") is True,
+                                           collector=collector)
         return jsonify(
             success=True,
             rules_available=error is None,
@@ -423,7 +433,8 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
             events=checked["events"],
             groups=group(checked["results"]),
             will_fire=group(checked["will_fire"]),
-            simulation=simulation_summary(text, data.get("mode", MODE_EVENT), checked.get("parser")),
+            simulation=simulation_summary(text, data.get("mode", MODE_EVENT), checked.get("parser"), collector),
+            collector_applies=bool(collector and events_of(text, MODE_EVENT, collector)),
         )
 
     def _missing_request():
@@ -595,6 +606,10 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
             problem = "Unknown send mode."
         elif not text.strip():
             problem = "The log is empty. Paste a log or choose a sample first."
+        try:
+            collector = parse_collector(data.get("collector"))
+        except ValueError as exc:
+            problem = str(exc)
         if problem:
             log.error(problem)
             return jsonify(success=False, message=problem, log=log.entries), 400
@@ -607,7 +622,8 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
         # Configured rules this submission would probably fire must be acknowledged first. Templates
         # never fire, so they aren't loaded for this.
         # Rules are re-read if the stored copy is over a minute old, so a rule just enabled in Falcon is checked.
-        rules, checked, rule_error = rule_check(text, mode, connection_id, log, max_age=SUBMIT_RULES_MAX_AGE)
+        rules, checked, rule_error = rule_check(text, mode, connection_id, log, max_age=SUBMIT_RULES_MAX_AGE,
+                                                collector=collector)
         firing = checked["will_fire"]
         acknowledged = data.get("acknowledged_rules") if isinstance(data.get("acknowledged_rules"), list) else []
         unacknowledged = [rule for rule in firing if rule["key"] not in acknowledged]
@@ -650,6 +666,7 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
                 falcon_base_url=client.base_url,
                 connector_id=connection_id,
                 mode=mode,
+                falcon_logscale_collector=collector,
                 sample_event_id=sample_id,
                 custom_log_id=custom_log["id"] if custom_log else None,
                 custom_log_name=custom_log["name"] if custom_log else None,
@@ -679,7 +696,7 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
 
         clone = None
         try:
-            clone = submit_log(client, connection, text, mode, settings, log, record)
+            clone = submit_log(client, connection, text, mode, settings, log, record, collector=collector)
             success = True
             message = f"Log accepted by cloned connector {clone['name']}, and the clone was deleted."
             log.info(message)

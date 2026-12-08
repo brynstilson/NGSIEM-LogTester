@@ -130,6 +130,10 @@
   .picker-empty { padding: 8px 12px; color: var(--muted); }
   .templates-row { margin-top: 8px; }
   .custom-row { margin-top: 8px; }
+  .collector { margin-top: 12px; }
+  .collector .check { margin-top: 0; font-weight: 400; }
+  .collector .row { margin-top: 8px; }
+  .collector input[type=text] { flex: 1; min-width: 200px; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
   .custom-row input { flex: 1; min-width: 200px; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
   .hint.bad { color: var(--bad); }
   .templates-row .hint { margin: 0; }
@@ -222,6 +226,19 @@
           <option value="raw">Raw: send as-is to /raw (JSON or plain text)</option>
           <option value="xml">XML: send XML to /raw (JSON converted, or XML as-is)</option>
         </select>
+        <div class="collector">
+          <label class="check"><input type="checkbox" id="collector-on" checked> Send Windows event XML as the Falcon LogScale Collector would</label>
+          <div class="row" id="collector-options">
+            <select id="collector-format" aria-label="Collector format">
+              <option value="renderFieldsWithXML">renderFieldsWithXML (collector default)</option>
+              <option value="renderFieldsOnly">renderFieldsOnly</option>
+              <option value="xmlOnly">xmlOnly</option>
+              <option value="xmlWithMessage">xmlWithMessage</option>
+            </select>
+            <input id="collector-source" type="text" maxlength="80" value="windows_events" autocomplete="off" aria-label="Collector source name" title="Collector source name (@collect.source_name)">
+          </div>
+          <p class="hint" id="collector-hint">Adds the collector's @collect.* fields, and windows.* fields for the render formats, and sends to the HEC event endpoint in any Send as mode.</p>
+        </div>
       </div>
       <div class="row">
         <button id="format" type="button">Format JSON</button>
@@ -671,6 +688,7 @@
       body: JSON.stringify({
         log: logInput.value,
         mode: $("mode").value,
+        collector: collectorConfig(),
         connector_id: selected ? selected.id : null,
         sample_id: sampleSelect.value || null,
         include_templates: includeTemplates,
@@ -763,6 +781,31 @@
     return !doc.getElementsByTagName("parsererror").length;
   }
 
+  // ---------------------------------------------------------------- Falcon LogScale Collector
+  // Windows event XML can be sent as the collector's Windows Event Log source would ship it.
+  function collectorConfig() {
+    return { enabled: $("collector-on").checked, format: $("collector-format").value,
+      source_name: $("collector-source").value.trim() || "windows_events" };
+  }
+
+  function isWindowsEventDoc(text) {
+    if (!isXml(text)) return false;
+    const root = new DOMParser().parseFromString(text.trim(), "application/xml").documentElement;
+    const system = [...root.children].find((c) => c.localName === "System");
+    return root.localName === "Event" && !!system && [...system.children].some((c) => c.localName === "EventID");
+  }
+
+  function isWindowsEventXml(text) {
+    if (!text.trim()) return false;
+    if (isWindowsEventDoc(text)) return true;
+    const lines = text.split("\n").filter((line) => line.trim());
+    return lines.length > 1 && lines.every(isWindowsEventDoc);
+  }
+
+  function collectorApplies() {
+    return $("collector-on").checked && isWindowsEventXml(logInput.value);
+  }
+
   function refreshControls() {
     const parsed = parseInput();
     const hint = $("log-hint");
@@ -774,8 +817,13 @@
       || (Array.isArray(parsed.value) && parsed.value.length > 0 && parsed.value.every(isObject));
     const plainText = !parsed.empty && !isEvent;
     const xmlText = xml && plainText && isXml(logInput.value);
-    hint.classList.toggle("invalid", plainText && !raw && !xmlText);
-    if (xml && isEvent) {
+    const collected = plainText && collectorApplies();
+    $("collector-options").hidden = !$("collector-on").checked;
+    hint.classList.toggle("invalid", plainText && !raw && !xmlText && !collected);
+    if (collected) {
+      hint.textContent = `Windows event XML: sent as the Falcon LogScale Collector would (${$("collector-format").value}), `
+        + "with its @collect.* fields, to the HEC event endpoint whatever Send as says.";
+    } else if (xml && isEvent) {
       hint.textContent = "Each JSON object will be converted to an XML document, <event>...</event>, and sent to /raw.";
     } else if (xmlText) {
       hint.textContent = "Well-formed XML, so it will be sent exactly as written.";
@@ -790,7 +838,7 @@
     } else {
       hint.textContent = "Paste one JSON object, or an array of objects to send several events. Plain text, such as a syslog line, needs Raw mode.";
     }
-    const ready = selected && !parsed.empty && (raw || xmlText || !plainText);
+    const ready = selected && !parsed.empty && (raw || xmlText || collected || !plainText);
     submitButton.disabled = busy || !ready;
     connectorSelect.disabled = busy || connectorSelect.options.length <= 1;
     sampleSelect.disabled = busy;
@@ -1295,6 +1343,7 @@
         connector_id: selected.id,
         log: logInput.value,
         mode: $("mode").value,
+        collector: collectorConfig(),
         // Only an unedited sample counts as that sample in the forensic log.
         sample_id: logInput.value === loadedSampleText ? sampleSelect.value : null,
         custom_log_id: logInput.value === loadedSampleText ? customLoadedId : null,
@@ -1428,6 +1477,12 @@
   $("settings-open").addEventListener("click", openSettings);
   $("settings-cancel").addEventListener("click", () => $("settings-dialog").close());
   $("settings-save").addEventListener("click", saveSettings);
+  for (const id of ["collector-on", "collector-format", "collector-source"]) {
+    $(id).addEventListener(id === "collector-source" ? "input" : "change", () => {
+      refreshControls();
+      scheduleCheck();
+    });
+  }
   $("mode").addEventListener("change", () => {
     rawChosenForSample = false;
     refreshControls();

@@ -11,6 +11,13 @@ MAJOR.MINOR.PATCH:
 Every change merged into `main` raises the version, and each release is tagged `vX.Y.Z` in GitHub.
 Versions before 2.2.0 were assigned afterwards, from the merges in the git history.
 
+## 2.5.0 (2026-12-08)
+- **Falcon LogScale Collector simulation for Windows events:** Windows event XML is sent as the collector's
+  Windows Event Log source ships it, with `@collect.*` metadata and, per the chosen `format`
+  (`renderFieldsWithXML`, `renderFieldsOnly`, `xmlOnly` or `xmlWithMessage`), the rendered message and
+  `windows.*` fields, through the HEC event endpoint. On by default; the rule check and parser simulation
+  see the same fields, and Verify in NG-SIEM simulates with the fields the real events arrived with.
+
 ## 2.4.1 (2026-12-08)
 - Deleting a saved custom log needs the administrator password (`APP_ADMIN_PASSWORD`) when one is set,
   entered in a confirmation dialog, with the same lockout after wrong passwords as the settings.
