@@ -27,7 +27,7 @@ from missing import analyze as analyze_missing, fill as fill_missing
 from suggest import apply_suggestion
 from verify import verify
 from sample_events import SAMPLE_IDS, list_samples, render_sample
-from workflow import MODE_EVENT, MODE_RAW, Settings, connector_section, is_pull, submit_log
+from workflow import MODE_EVENT, MODES, Settings, connector_section, is_pull, submit_log
 
 
 def _summary(connection):
@@ -446,7 +446,7 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
             return refusal
         log = ActivityLog()
         text = data.get("log") if isinstance(data.get("log"), str) else ""
-        mode = data.get("mode") if data.get("mode") in (MODE_EVENT, MODE_RAW) else MODE_EVENT
+        mode = data.get("mode") if data.get("mode") in MODES else MODE_EVENT
         try:
             result = analyze_missing(rule, text, mode, _parser_for_request(data, rule, log), simulation, client, log)
         except Exception as exc:  # The panel is optional; it must never break the page.
@@ -461,7 +461,7 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
             return refusal
         log = ActivityLog()
         text = data.get("log") if isinstance(data.get("log"), str) else ""
-        mode = data.get("mode") if data.get("mode") in (MODE_EVENT, MODE_RAW) else MODE_EVENT
+        mode = data.get("mode") if data.get("mode") in MODES else MODE_EVENT
         values = data.get("values") if isinstance(data.get("values"), dict) else {}
         values = {str(k): str(v)[:2000] for k, v in values.items() if isinstance(v, (str, int, float))}
         try:
@@ -482,7 +482,7 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
         if not request.is_json or not isinstance(data, dict):
             return jsonify(success=False, message="Expected a JSON request."), 415
         text = data.get("log") if isinstance(data.get("log"), str) else ""
-        mode = data.get("mode") if data.get("mode") in (MODE_EVENT, MODE_RAW) else MODE_EVENT
+        mode = data.get("mode") if data.get("mode") in MODES else MODE_EVENT
         fix = data.get("fix") if isinstance(data.get("fix"), dict) else {}
         rule_key = data.get("rule_key")
         rule = rulebook.find(rule_key) if isinstance(rule_key, str) else None
@@ -529,7 +529,7 @@ def create_app(client=None, settings=None, forensic=None, app_settings=None, adm
         problem = None
         if not isinstance(connection_id, str) or not connection_id.strip() or len(connection_id) > MAX_CONNECTOR_ID:
             problem = "Select a data connector first."
-        elif not isinstance(mode, str) or mode not in (MODE_EVENT, MODE_RAW):
+        elif not isinstance(mode, str) or mode not in MODES:
             problem = "Unknown send mode."
         elif not text.strip():
             problem = "The log is empty. Paste a log or choose a sample first."

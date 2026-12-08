@@ -9,9 +9,13 @@ from urllib.parse import urlsplit
 import requests
 
 from falcon_client import REDACTED, DeleteRefused, FalconError, api_errors, first_resource
+from xml_format import to_xml, xml_problem
 
 MODE_EVENT = "event"
 MODE_RAW = "raw"
+MODE_XML = "xml"
+MODES = (MODE_EVENT, MODE_RAW, MODE_XML)
+XML_CONTENT_TYPE = "application/xml; charset=utf-8"
 COLLECTOR_PATH = "/services/collector"
 MAX_CONNECTION_NAME = 50
 RETRYABLE_INGEST_STATUSES = {401, 403, 404, 429}  # A new token can take a moment to become valid.
@@ -67,8 +71,10 @@ def build_payload(text, events, mode):
 
     Event mode wraps each log in the HEC envelope, always, because `event` is also a common
     field name in raw logs. Raw mode sends a single log byte for byte, and arrays as one
-    compact JSON object per line.
+    compact JSON object per line. XML mode converts each object to one XML document per line.
     """
+    if mode == MODE_XML:
+        return "\n".join(to_xml(e) for e in events), XML_CONTENT_TYPE
     if mode == MODE_RAW:
         body = text.strip() if len(events) == 1 else "\n".join(json.dumps(e) for e in events)
         return body, "text/plain; charset=utf-8"
@@ -80,7 +86,22 @@ def prepare_log(text, mode, log):
 
     Event mode needs JSON, because the HEC envelope wraps an object. Raw mode also takes anything
     else unchanged, such as a syslog line, so a parser can receive a log in its native format.
+    XML mode takes JSON, which it converts, or one well-formed XML document, sent unchanged.
     """
+    if mode == MODE_XML:
+        if not (text or "").strip():
+            raise FalconError("No log was provided.")
+        try:
+            events = parse_log(text)
+        except FalconError as json_error:
+            problem = xml_problem(text)
+            if problem:
+                raise FalconError(f"The log is neither JSON events nor well-formed XML: {problem}.") from json_error
+            log.info(f"Sending the XML document unchanged: {len(text.strip())} characters, xml mode.")
+            return text.strip(), XML_CONTENT_TYPE
+        body, content_type = build_payload(text, events, mode)
+        log.info(f"Converted {len(events)} JSON event(s) to XML: {len(body)} characters, xml mode.", body[:2000])
+        return body, content_type
     if mode == MODE_RAW:
         if not (text or "").strip():
             raise FalconError("No log was provided.")
@@ -97,11 +118,11 @@ def prepare_log(text, mode, log):
 
 
 def build_ingest_url(ingest_url, mode):
-    """Target the HEC collector path, and its /raw variant in raw mode."""
+    """Target the HEC collector path, and its /raw variant in raw and XML modes."""
     url = ingest_url.rstrip("/")
     if not urlsplit(url).path:
         url += COLLECTOR_PATH
-    if mode == MODE_RAW and not url.endswith("/raw"):
+    if mode in (MODE_RAW, MODE_XML) and not url.endswith("/raw"):
         url += "/raw"
     return url
 

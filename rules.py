@@ -10,6 +10,7 @@ from cql import FALSE, TRUE, UNKNOWN, Evaluator, parse_rule, tokenize
 from falcon_client import FalconError
 from field_model import PREFIX, PROFILES, EventView, ParsedView, example_value, profile_for_rule, raw_value_for, text_fields
 from sample_events import MARKER, render_sample
+from xml_format import is_xml, to_xml
 
 LIKELY, UNCERTAIN, UNLIKELY, NEEDS_EVENTS, NOT_APPLICABLE = (
     "likely", "uncertain", "unlikely", "needs_more_events", "not_applicable",
@@ -208,15 +209,20 @@ class RuleBook:
 # ---------------------------------------------------------------- judging a submission
 
 def events_of(text, mode):
-    """The events a submission would produce, as objects or plain text lines."""
+    """The events a submission would produce, as objects or plain text lines.
+
+    XML mode yields the XML text the parser will receive: JSON objects converted, or the XML as pasted.
+    """
     try:
         parsed = json.loads(text)
     except (ValueError, TypeError):
+        if mode == "xml":
+            return [text.strip()] if is_xml(text) else []
         return [text.strip()] if mode == "raw" and (text or "").strip() else []
     if isinstance(parsed, dict):
-        return [parsed]
+        parsed = [parsed]
     if isinstance(parsed, list) and parsed and all(isinstance(item, dict) for item in parsed):
-        return parsed
+        return [to_xml(item) for item in parsed] if mode == "xml" else parsed
     return [text.strip()] if mode == "raw" else []
 
 

@@ -209,6 +209,7 @@
         <select id="mode">
           <option value="event">HEC event: wrap in {"event": ...}</option>
           <option value="raw">Raw: send as-is to /raw (JSON or plain text)</option>
+          <option value="xml">XML: send XML to /raw (JSON converted, or XML as-is)</option>
         </select>
       </div>
       <div class="row">
@@ -732,17 +733,32 @@
     }
   }
 
+  function isXml(text) {
+    const trimmed = text.trim();
+    if (!trimmed.startsWith("<") || /<!DOCTYPE|<!ENTITY/i.test(trimmed)) return false;
+    const doc = new DOMParser().parseFromString(trimmed, "application/xml");
+    return !doc.getElementsByTagName("parsererror").length;
+  }
+
   function refreshControls() {
     const parsed = parseInput();
     const hint = $("log-hint");
     const raw = $("mode").value === "raw";
+    const xml = $("mode").value === "xml";
     // Scalars and arrays of non-objects are valid JSON but not events, so the server treats them as text.
     const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
     const isEvent = isObject(parsed.value)
       || (Array.isArray(parsed.value) && parsed.value.length > 0 && parsed.value.every(isObject));
     const plainText = !parsed.empty && !isEvent;
-    hint.classList.toggle("invalid", plainText && !raw);
-    if (plainText && raw) {
+    const xmlText = xml && plainText && isXml(logInput.value);
+    hint.classList.toggle("invalid", plainText && !raw && !xmlText);
+    if (xml && isEvent) {
+      hint.textContent = "Each JSON object will be converted to an XML document, <event>...</event>, and sent to /raw.";
+    } else if (xmlText) {
+      hint.textContent = "Well-formed XML, so it will be sent exactly as written.";
+    } else if (xml && plainText) {
+      hint.textContent = "This is neither JSON events nor well-formed XML. Fix the XML, or choose Raw below to send it as plain text.";
+    } else if (plainText && raw) {
       hint.textContent = "Not a JSON event, so this will be sent exactly as plain text.";
     } else if (plainText) {
       hint.textContent = parsed.error
@@ -751,7 +767,7 @@
     } else {
       hint.textContent = "Paste one JSON object, or an array of objects to send several events. Plain text, such as a syslog line, needs Raw mode.";
     }
-    const ready = selected && !parsed.empty && (raw || !plainText);
+    const ready = selected && !parsed.empty && (raw || xmlText || !plainText);
     submitButton.disabled = busy || !ready;
     connectorSelect.disabled = busy || connectorSelect.options.length <= 1;
     sampleSelect.disabled = busy;
@@ -956,8 +972,10 @@
     }
     logInput.value = data.log;
     loadedSampleText = data.log;
-    // Plain-text samples need Raw mode. A mode the operator chose themselves is left alone otherwise.
-    if (sample.format === "text" && $("mode").value !== "raw") {
+    // Plain-text samples need Raw mode, or XML mode when the sample is XML. A mode the operator chose
+    // themselves is left alone otherwise.
+    const keepXml = $("mode").value === "xml" && isXml(data.log);
+    if (sample.format === "text" && $("mode").value !== "raw" && !keepXml) {
       $("mode").value = "raw";
       rawChosenForSample = true;
     } else if (sample.format !== "text" && rawChosenForSample) {

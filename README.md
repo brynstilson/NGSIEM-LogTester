@@ -75,6 +75,7 @@ are tagged `vX.Y.Z` in GitHub.
 | --- | --- |
 | `app.py` | Web routes, and opening and closing forensic records |
 | `workflow.py` | Clone, get credentials, send the log, delete the clone. Timeouts and retries are in `Settings` |
+| `xml_format.py` | XML send mode: converts JSON events to XML and checks that pasted XML is well formed |
 | `sample_events.py` | The built-in synthetic sample events |
 | `rules.py` | Loading correlation rules, judging a submission against them, and building rule templates |
 | `cql.py` | Reading a rule's CQL query and evaluating its filter against one event |
@@ -568,9 +569,16 @@ submission:
 | --- | --- | --- |
 | HEC event (default) | The ingest URL as returned | `{"event": <your log>}`. JSON only |
 | Raw | The ingest URL plus `/raw` | Your log, unchanged. JSON or plain text |
+| XML | The ingest URL plus `/raw` | XML, as `application/xml`. JSON objects are converted, XML is sent unchanged |
 
 In Raw mode, anything that isn't a JSON object or array of objects is sent as plain text, including
 JSON with a typo. The page warns you when this will happen, and the verbose log records it.
+
+In XML mode, each JSON object becomes one XML document on its own line: `{"user": "alice", "tags": ["a", "b"]}`
+is sent as `<event><user>alice</user><tags>a</tags><tags>b</tags></event>`. Keys that aren't valid
+element names have invalid characters replaced with `_` (and a leading `_` added if needed). A log that
+isn't JSON must be one well-formed XML document; it is sent unchanged. DOCTYPE and ENTITY declarations are
+refused. The rule check and parser simulation run on the XML the parser will receive.
 
 ## Tests
 
