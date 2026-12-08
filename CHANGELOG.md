@@ -11,6 +11,15 @@ MAJOR.MINOR.PATCH:
 Every change merged into `main` raises the version, and each release is tagged `vX.Y.Z` in GitHub.
 Versions before 2.2.0 were assigned afterwards, from the merges in the git history.
 
+## 2.6.0 (2026-12-08)
+- **Desktop app:** a portable executable (`desktop.py`, built by `build_desktop.py`) runs the app in its
+  own window, with no browser. A first-run page tests and saves the Falcon API credentials; File menu
+  items change them and open the data folder. The built-in server listens on a random local port and
+  only answers the window, through a per-launch token. Data is kept beside the executable, or in the
+  user's application data when that isn't writable.
+- A GitHub Actions workflow runs the tests and builds the Windows, macOS and Linux executables, and
+  attaches them to the release for a pushed `vX.Y.Z` tag.
+
 ## 2.5.0 (2026-12-08)
 - **Falcon LogScale Collector simulation for Windows events:** Windows event XML is sent as the collector's
   Windows Event Log source ships it, with `@collect.*` metadata and, per the chosen `format`

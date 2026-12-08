@@ -4,7 +4,60 @@ A local web app that sends a raw JSON log through a clone of an NG-SIEM data con
 connector's parser can be exercised without touching the original connector. It also estimates
 whether a log will trigger your correlation rules, and warns before sending one that probably will.
 
-## Setup
+## Desktop app (portable executable)
+
+NG-SIEM Log Tester also runs as a desktop application: one executable that opens the app in its own
+window. No browser, Python install or command line is needed.
+
+| System | File | Notes |
+| --- | --- | --- |
+| Windows 10 and 11 | `NGSIEM-LogTester.exe` | Uses Microsoft Edge WebView2, part of Windows 11 and current Windows 10 |
+| macOS | `NGSIEM-LogTester.app` (in `NGSIEM-LogTester-macos.zip`) | Uses the system's WebKit |
+| Linux (x64) | `NGSIEM-LogTester-linux-x64` | Carries its own web engine (Qt WebEngine), so it's larger |
+
+**Getting it:** the [Desktop build workflow](.github/workflows/desktop.yml) builds all three on every
+push to `main` (under the run's **Artifacts** in the repository's Actions tab), and attaches them to a
+GitHub release when a `vX.Y.Z` tag is pushed. To build one yourself, on the system it's for:
+
+```bash
+pip install -r requirements.txt -r requirements-desktop.txt
+```
+
+```bash
+python build_desktop.py
+```
+
+The result is in `dist/`. PyInstaller can't build for another operating system.
+
+**First run:** the window asks for the API client ID and secret and your Falcon cloud, tests them
+against Falcon, and saves them. **File > Change Falcon API credentials** changes them later.
+
+**Where its data goes:** a `NGSIEM-LogTester-data` folder beside the executable, so a copy on a USB drive
+or share keeps its data with it. If that folder can't be written (for example under Program Files),
+the user's application data is used instead: `%LOCALAPPDATA%\NGSIEM-LogTester` on Windows,
+`~/Library/Application Support/NGSIEM-LogTester` on macOS and `~/.local/share/NGSIEM-LogTester` on
+Linux. Set `NGSIEM_LOGTESTER_DATA_DIR` to choose another folder. It holds `.env` (credentials, readable
+only by your account where the system allows it), `app_settings.json`, `branding/`, `custom_logs.json`,
+`cache/parsers/`, `logs/forensic.jsonl` and `logs/desktop.log` (errors from the window).
+**File > Open data folder** opens it. Other `.env` settings, such as `APP_ADMIN_PASSWORD`,
+`RULE_REFRESH_MINUTES` and `PARSER_SIMULATION`, work as in the web version.
+
+**Security:** the app's server runs inside the executable on a random port of `127.0.0.1`. Each launch
+creates a random token that only the app's window receives, and every request without it is refused,
+so other programs and users on the computer can't use the server or the API client's rights.
+`HOST`, `PORT`, `APP_ACCESS_PASSWORD` and `APP_ALLOWED_HOSTS` don't apply to the desktop app. Links to
+vendor documentation open in the system browser.
+
+**Known limits:**
+- The executables aren't code-signed, so Windows SmartScreen and macOS Gatekeeper warn on first run
+  (Windows: **More info > Run anyway**; macOS: right-click the app and choose **Open**). Sign them with
+  your organization's certificate to avoid this.
+- Only the Linux executable has been run so far. The Windows and macOS builds come from the same code
+  through the workflow, but haven't been run yet.
+- On Windows without WebView2 (some older or locked-down Windows 10 builds), install the Evergreen
+  WebView2 Runtime from Microsoft first.
+
+## Setup (web version from source)
 
 You need Python (tested on 3.14) and a Falcon API client. The client gives you a client ID and a
 client secret, and the app needs both. Give it these scopes:
@@ -77,6 +130,9 @@ are tagged `vX.Y.Z` in GitHub.
 | `workflow.py` | Clone, get credentials, send the log, delete the clone. Timeouts and retries are in `Settings` |
 | `custom_logs.py` | Operators' saved custom logs: storing, listing, replacing and deleting them |
 | `windows_collector.py` | Falcon LogScale Collector simulation: `@collect.*` and `windows.*` fields for Windows event XML |
+| `desktop.py` | Desktop launcher: the app window, the launch token, and the first-run credentials page (`templates/setup.html`) |
+| `paths.py` | Where bundled files are read and data is written (beside the executable in the desktop app) |
+| `build_desktop.py` | Builds the portable executable with PyInstaller (`requirements-desktop.txt`) |
 | `xml_format.py` | XML send mode: converts JSON events to XML and checks that pasted XML is well formed |
 | `sample_events.py` | The built-in synthetic sample events |
 | `rules.py` | Loading correlation rules, judging a submission against them, and building rule templates |

@@ -14,7 +14,9 @@ import yaml
 
 from falcon_client import ActivityLog, FalconError
 
-APP_DIR = Path(__file__).resolve().parent
+from paths import data_dir
+
+APP_DIR = data_dir()
 INDEX_SECONDS = 3600  # How long the list of parsers is trusted before it's read again.
 
 

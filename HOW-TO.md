@@ -24,7 +24,9 @@ This guide covers sending a test log through one of your Falcon NG-SIEM data con
 
 Without the Correlation Rules scope, the app still sends logs, but it can't check them against rules.
 
-**Setup.** This only needs to be done once:
+**Using the desktop app?** Run `NGSIEM-LogTester.exe` (or the macOS or Linux build). The window asks for your API client ID, secret and Falcon cloud the first time; skip to Step 1. **File > Change Falcon API credentials** and **File > Open data folder** are in its menu. See [Desktop app](README.md#desktop-app-portable-executable) in the README for where its data is kept.
+
+**Running from source instead.** Setup only needs to be done once:
 
 ```bash
 python -m venv .venv

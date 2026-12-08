@@ -1,0 +1,86 @@
+# Builds the portable desktop executable on each operating system (PyInstaller can't cross-compile),
+# after the test suite passes. Every run keeps the builds as workflow artifacts; a pushed tag vX.Y.Z
+# also attaches them to a GitHub release for that tag.
+name: Desktop build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: NGSIEM-LogTester-windows-x64
+            file: dist/NGSIEM-LogTester.exe
+          - os: macos-latest
+            artifact: NGSIEM-LogTester-macos
+            file: dist/NGSIEM-LogTester-macos.zip
+          - os: ubuntu-22.04
+            artifact: NGSIEM-LogTester-linux-x64
+            file: dist/NGSIEM-LogTester
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Qt libraries for the Linux build
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 \
+            libxcb-render-util0 libxcb-image0 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6
+      - run: pip install -r requirements.txt -r requirements-desktop.txt
+      - run: python build_desktop.py
+      - name: Zip the macOS app bundle
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/NGSIEM-LogTester.app dist/NGSIEM-LogTester-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Attach the builds to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir upload
+          cp artifacts/NGSIEM-LogTester-windows-x64/NGSIEM-LogTester.exe upload/
+          cp artifacts/NGSIEM-LogTester-macos/NGSIEM-LogTester-macos.zip upload/
+          cp artifacts/NGSIEM-LogTester-linux-x64/NGSIEM-LogTester upload/NGSIEM-LogTester-linux-x64
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md."
+          gh release upload "$GITHUB_REF_NAME" upload/* --repo "$GITHUB_REPOSITORY" --clobber
