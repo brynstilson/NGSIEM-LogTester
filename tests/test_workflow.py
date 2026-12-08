@@ -821,3 +821,21 @@ def test_xml_element_names_are_always_valid():
     assert element_name("xmlField") == "_xmlField"
     assert element_name("") == "_"
     assert is_xml(to_xml({"a b": {"c:d": [1, [2, 3]]}, "9": None, "bad": "\x01ok"}))
+
+
+def test_submitting_a_saved_custom_log_records_which_one(mock, forensic_path, tmp_path):
+    from custom_logs import CustomLogs
+    client = FalconClient("id", CLIENT_SECRET, f"http://127.0.0.1:{mock.port}")
+    web = create_app(client, fast_settings(), ForensicLog(forensic_path),
+                     custom_logs=CustomLogs(tmp_path / "custom_logs.json")).test_client()
+    saved = web.post("/api/custom-logs", json={"name": "Okta login", "log": LOG, "mode": "event"},
+                     headers={"X-Requested-By": "ngsiem-logtester"}).get_json()
+    result = web.post("/api/submit", json={"connector_id": "conn-okta", "log": LOG, "mode": "event",
+                                           "custom_log_id": saved["id"]}).get_json()
+    assert result["success"], result
+    started = next(r for r in records(forensic_path) if r["event"] == "submission_started")
+    assert (started["custom_log_id"], started["custom_log_name"]) == (saved["id"], "Okta login")
+    # An unknown ID is ignored rather than recorded.
+    web.post("/api/submit", json={"connector_id": "conn-okta", "log": LOG, "mode": "event", "custom_log_id": "nope"})
+    last = [r for r in records(forensic_path) if r["event"] == "submission_started"][-1]
+    assert last["custom_log_id"] is None

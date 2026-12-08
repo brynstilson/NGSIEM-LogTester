@@ -5,6 +5,7 @@ dist/
 __pycache__/
 .pytest_cache/
 app_settings.json
+custom_logs.json
 branding/
 cache/
 reports/
